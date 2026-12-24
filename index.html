@@ -6,26 +6,33 @@
     <title>Sentinel-R Control Panel</title>
     <style>
         * { box-sizing: border-box; }
-        body { font-family: Arial, sans-serif; margin: 0; padding: 10px; background: #121212; color: white; text-align: center; user-select: none; }
-        .header { display: flex; justify-content: space-between; align-items: center; background: #1e1e1e; padding: 10px; border-radius: 8px; margin-bottom: 10px; font-size: 14px; }
-        .status-badge { padding: 5px 10px; border-radius: 5px; font-weight: bold; background: #28a745; }
-        .alert-red { background: #dc3545 !important; animation: blink 0.5s infinite; }
-        @keyframes blink { 50% { opacity: 0.4; } }
+        body { font-family: Arial, sans-serif; margin: 0; padding: 10px; background: #121212; color: white; text-align: center; user-select: none; transition: background 0.3s; }
+        body.alert-mode { background: #dc3545 !important; animation: blink 0.5s infinite; }
+        @keyframes blink { 50% { opacity: 0.6; } }
+
+        .header { display: flex; justify-content: space-between; align-items: center; background: #1e1e1e; padding: 10px; border-radius: 8px; margin-bottom: 10px; font-size: 13px; }
+        body.alert-mode .header { background: #8b0000; }
+        .status-badge { padding: 4px 8px; border-radius: 5px; font-weight: bold; background: #28a745; }
+        .status-badge.alert { background: #ff0000; color: yellow; }
+
         .video-container { background: #000; height: 180px; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; border-radius: 8px; border: 1px solid #333; overflow: hidden; }
-        .video-container img { max-width: 100%; max-height: 100%; object-fit: contain; }
-        
-        /* Joystick Area */
+        .video-container img { width: 100%; height: 100%; object-fit: contain; display: block; }
+        .placeholder { color: #888; font-size: 14px; }
+
         .joystick-area { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
-        .joystick-base { width: 140px; height: 140px; background: #222; border: 2px solid #444; border-radius: 50%; position: relative; touch-action: none; }
+        .joystick-base { width: 140px; height: 140px; background: #222; border: 2px solid #444; border-radius: 50%; position: relative; touch-action: none; flex-shrink: 0; }
         .joystick-stick { width: 50px; height: 50px; background: #4dabf7; border-radius: 50%; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 10px rgba(77,171,247,0.6); }
-        
-        .cam-controls { display: flex; flex-direction: column; gap: 5px; }
-        .cam-controls button { width: 60px; padding: 10px; font-size: 14px; background: #333; color: white; border: none; border-radius: 6px; }
-        
-        .estop { width: 100%; background: #b02a37; color: white; font-weight: bold; font-size: 18px; padding: 15px; border: none; border-radius: 8px; margin-bottom: 10px; cursor: pointer; }
+
+        .cam-controls { display: flex; flex-direction: column; gap: 6px; flex-grow: 1; align-items: flex-end; }
+        .cam-controls button { width: 65px; padding: 10px; font-size: 14px; background: #333; color: white; border: none; border-radius: 6px; cursor: pointer; }
+        .cam-controls button:active { background: #555; }
+
+        .estop { width: 100%; background: #b02a37; color: white; font-weight: bold; font-size: 18px; padding: 15px; border: none; border-radius: 8px; margin-bottom: 8px; cursor: pointer; }
         .estop:active { background: #dc3545; }
-        
-        .log { background: #1e1e1e; padding: 10px; border-radius: 8px; height: 80px; overflow-y: auto; text-align: left; font-size: 12px; }
+
+        .test-btn { width: 100%; background: #444; color: #ffc107; font-size: 13px; padding: 8px; border: 1px solid #666; border-radius: 6px; margin-bottom: 10px; cursor: pointer; }
+
+        .log { background: #1e1e1e; padding: 10px; border-radius: 8px; height: 90px; overflow-y: auto; text-align: left; font-size: 12px; }
     </style>
 </head>
 <body>
@@ -37,9 +44,8 @@
         <div>State: <span id="state" class="status-badge">SAFE</span></div>
     </div>
 
-    <div class="video-container">
-        < img id="stream" src="" alt="Camera Stream Offline" style="display:none;">
-        <span id="videoPlaceholder" style="color:#666;">📷 Waiting for video stream...</span>
+    <div class="video-container" id="videoContainer">
+        <span id="videoPlaceholder" class="placeholder">📷 Waiting for video stream...</span>
     </div>
 
     <div class="joystick-area">
@@ -55,13 +61,14 @@
     </div>
 
     <button class="estop" onclick="sendEstop()">🛑 E-STOP</button>
+    <button class="test-btn" onclick="triggerAlert('FIRE')">🔔 Test Fire Alert (تجربة الإنذار)</button>
 
     <div class="log" id="eventLog">
         <div style="color:#888;">Last Event: None</div>
     </div>
 
     <script>
-        const BASE_URL = "http://192.168.1.50:5000"; // غيّره لاحقاً لرابط Flask الحقيقي
+        const BASE_URL = "http://192.168.1.50:5000";
 
         function addLog(msg) {
             const logDiv = document.getElementById('eventLog');
@@ -89,22 +96,19 @@
             const stickY = Math.sin(angle) * dist;
             stick.style.transform = `translate(calc(-50% + ${stickX}px), calc(-50% + ${stickY}px))`;
 
-            // Normalized -1 to 1
             const x = stickX / maxRadius;
-            const y = -stickY / maxRadius; // Invert Y so up is positive
+            const y = -stickY / maxRadius;
 
             const left = Math.round((y + x) * maxSpeed);
             const right = Math.round((y - x) * maxSpeed);
 
-            // Send to robot (uncomment when real API is ready)
-            // fetch(`${BASE_URL}/api/move`, { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({left, right}) });
             console.log("Move:", { left, right });
+            // fetch(`${BASE_URL}/api/move`, { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({left, right}) });
         }
 
         function resetJoystick() {
             stick.style.transform = 'translate(-50%, -50%)';
             console.log("Move: STOP");
-            // fetch(`${BASE_URL}/api/move`, { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({left:0, right:0}) });
         }
 
         joystick.addEventListener('pointerdown', (e) => {
@@ -126,7 +130,43 @@
         function sendEstop() {
             resetJoystick();
             addLog("🚨 E-STOP TRIGGERED");
-            console.log("E-STOP!");
+            document.body.classList.remove('alert-mode');
+            const stateEl = document.getElementById('state');
+            stateEl.textContent = 'SAFE';
+            stateEl.classList.remove('alert');
+        }
+
+        // --- Alert System ---
+        function triggerAlert(type) {
+            addLog("⚠️ ALERT: " + type);
+            document.body.classList.add('alert-mode');
+            const stateEl = document.getElementById('state');
+            stateEl.textContent = type;
+            stateEl.classList.add('alert');
+
+            // Play beep sound
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(800, ctx.currentTime);
+                osc.connect(ctx.destination);
+                osc.start();
+                setTimeout(() => osc.stop(), 1000);
+            } catch(e) {}
+
+            // Auto stop alert after 5 seconds
+            setTimeout(() => {
+                document.body.classList.remove('alert-mode');
+                stateEl.textContent = 'SAFE';
+                stateEl.classList.remove('alert');
+            }, 5000);
+        }
+
+        // --- Set Video Stream URL when ready ---
+        function setVideoStream(url) {
+            const container = document.getElementById('videoContainer');
+            container.innerHTML = `< img id="stream" src="${url}" alt="Live Stream">`;
         }
 
         // --- Mock Status Update ---
