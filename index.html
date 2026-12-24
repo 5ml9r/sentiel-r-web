@@ -61,7 +61,7 @@
     </div>
 
     <button class="estop" onclick="sendEstop()">🛑 E-STOP</button>
-    <button class="test-btn" onclick="triggerAlert('FIRE')">🔔 Test Fire Alert (تجربة الإنذار)</button>
+    <button class="test-btn" onclick="triggerAlert('FIRE')">🔔 Test Fire Alert</button>
 
     <div class="log" id="eventLog">
         <div style="color:#888;">Last Event: None</div>
@@ -144,7 +144,6 @@
             stateEl.textContent = type;
             stateEl.classList.add('alert');
 
-            // Play beep sound
             try {
                 const ctx = new (window.AudioContext || window.webkitAudioContext)();
                 const osc = ctx.createOscillator();
@@ -155,7 +154,6 @@
                 setTimeout(() => osc.stop(), 1000);
             } catch(e) {}
 
-            // Auto stop alert after 5 seconds
             setTimeout(() => {
                 document.body.classList.remove('alert-mode');
                 stateEl.textContent = 'SAFE';
