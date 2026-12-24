@@ -2,73 +2,67 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Sentinel-R Control Panel</title>
     <style>
-        body { font-family: Arial, sans-serif; margin: 0; padding: 15px; background: #121212; color: white; text-align: center; }
-        .header { display: flex; justify-content: space-between; background: #1e1e1e; padding: 10px; border-radius: 8px; margin-bottom: 15px; }
+        * { box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; margin: 0; padding: 10px; background: #121212; color: white; text-align: center; user-select: none; }
+        .header { display: flex; justify-content: space-between; align-items: center; background: #1e1e1e; padding: 10px; border-radius: 8px; margin-bottom: 10px; font-size: 14px; }
         .status-badge { padding: 5px 10px; border-radius: 5px; font-weight: bold; background: #28a745; }
         .alert-red { background: #dc3545 !important; animation: blink 0.5s infinite; }
-        @keyframes blink { 50% { opacity: 0.5; } }
-        .video-container { background: #000; height: 200px; display: flex; align-items: center; justify-content: center; margin-bottom: 15px; border-radius: 8px; border: 1px solid #333; }
-        .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 15px; }
-        button { padding: 15px; font-size: 18px; border: none; border-radius: 8px; background: #333; color: white; cursor: pointer; }
-        button:active { background: #555; }
-        .estop { grid-column: span 3; background: #b02a37; font-weight: bold; font-size: 20px; }
-        .log { background: #1e1e1e; padding: 10px; border-radius: 8px; height: 100px; overflow-y: auto; text-align: left; font-size: 14px; }
+        @keyframes blink { 50% { opacity: 0.4; } }
+        .video-container { background: #000; height: 180px; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; border-radius: 8px; border: 1px solid #333; overflow: hidden; }
+        .video-container img { max-width: 100%; max-height: 100%; object-fit: contain; }
+        
+        /* Joystick Area */
+        .joystick-area { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+        .joystick-base { width: 140px; height: 140px; background: #222; border: 2px solid #444; border-radius: 50%; position: relative; touch-action: none; }
+        .joystick-stick { width: 50px; height: 50px; background: #4dabf7; border-radius: 50%; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 10px rgba(77,171,247,0.6); }
+        
+        .cam-controls { display: flex; flex-direction: column; gap: 5px; }
+        .cam-controls button { width: 60px; padding: 10px; font-size: 14px; background: #333; color: white; border: none; border-radius: 6px; }
+        
+        .estop { width: 100%; background: #b02a37; color: white; font-weight: bold; font-size: 18px; padding: 15px; border: none; border-radius: 8px; margin-bottom: 10px; cursor: pointer; }
+        .estop:active { background: #dc3545; }
+        
+        .log { background: #1e1e1e; padding: 10px; border-radius: 8px; height: 80px; overflow-y: auto; text-align: left; font-size: 12px; }
     </style>
 </head>
 <body>
 
     <div class="header">
-        <div>🔋 Battery: <span id="battery">85%</span></div>
-        <div>🌡️ Temp: <span id="temp">28°C</span></div>
+        <div>🔋 <span id="battery">85%</span></div>
+        <div>🌡️ <span id="temp">28°C</span></div>
+        <div>💨 <span id="smoke">15</span></div>
         <div>State: <span id="state" class="status-badge">SAFE</span></div>
     </div>
 
     <div class="video-container">
-        < img id="stream" src="" alt="Waiting for video stream..." style="max-width: 100%; max-height: 100%;">
+        < img id="stream" src="" alt="Camera Stream Offline" style="display:none;">
+        <span id="videoPlaceholder" style="color:#666;">📷 Waiting for video stream...</span>
     </div>
 
-    <div class="controls">
-        <button onclick="sendMove('forward')">⬆️</button>
-        <button onclick="sendMove('left')">⬅️</button>
-        <button onclick="sendMove('right')">➡️</button>
-        <button onclick="sendMove('stop')" style="background: #6c757d;">⏹️</button>
-        <button onclick="sendMove('backward')">⬇️</button>
-        <button onclick="sendCam('left')">📷⬅️</button>
-        <button onclick="sendCam('right')">📷➡️</button>
-        <button class="estop" onclick="sendEstop()">🛑 E-STOP</button>
+    <div class="joystick-area">
+        <div class="joystick-base" id="joystick">
+            <div class="joystick-stick" id="stick"></div>
+        </div>
+        <div class="cam-controls">
+            <button onclick="sendCam('up')">📷⬆️</button>
+            <button onclick="sendCam('left')">📷⬅️</button>
+            <button onclick="sendCam('right')">📷➡️</button>
+            <button onclick="sendCam('down')">📷⬇️</button>
+        </div>
     </div>
+
+    <button class="estop" onclick="sendEstop()">🛑 E-STOP</button>
 
     <div class="log" id="eventLog">
-        <div>Last Event: None</div>
+        <div style="color:#888;">Last Event: None</div>
     </div>
 
     <script>
-        // هنا سنضع الرابط الحقيقي لاحقاً
-        const BASE_URL = "http://192.168.1.50:5000"; 
+        const BASE_URL = "http://192.168.1.50:5000"; // غيّره لاحقاً لرابط Flask الحقيقي
 
-        // دالة إرسال أمر حركة
-        function sendMove(direction) {
-            console.log("Move command:", direction);
-            // في المستقبل سنستبدلها بـ fetch()
-            addLog("Sent move: " + direction);
-        }
-
-        // دالة التحكم بالكاميرا
-        function sendCam(direction) {
-            console.log("Camera move:", direction);
-            addLog("Camera move: " + direction);
-        }
-
-        // زر الإيقاف الطارئ
-        function sendEstop() {
-            console.log("E-STOP TRIGGERED!");
-            addLog("🚨 E-STOP TRIGGERED");
-        }
-
-        // إضافة سجل
         function addLog(msg) {
             const logDiv = document.getElementById('eventLog');
             const p = document.createElement('div');
@@ -76,13 +70,71 @@
             logDiv.prepend(p);
         }
 
-        // محاكاة قراءة البيانات كل ثانية
+        // --- Joystick Logic ---
+        const joystick = document.getElementById('joystick');
+        const stick = document.getElementById('stick');
+        let maxSpeed = 100;
+
+        function handleMove(clientX, clientY) {
+            const rect = joystick.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            let dx = clientX - centerX;
+            let dy = clientY - centerY;
+            const maxRadius = rect.width / 2 - 25;
+            const dist = Math.min(Math.hypot(dx, dy), maxRadius);
+            const angle = Math.atan2(dy, dx);
+            
+            const stickX = Math.cos(angle) * dist;
+            const stickY = Math.sin(angle) * dist;
+            stick.style.transform = `translate(calc(-50% + ${stickX}px), calc(-50% + ${stickY}px))`;
+
+            // Normalized -1 to 1
+            const x = stickX / maxRadius;
+            const y = -stickY / maxRadius; // Invert Y so up is positive
+
+            const left = Math.round((y + x) * maxSpeed);
+            const right = Math.round((y - x) * maxSpeed);
+
+            // Send to robot (uncomment when real API is ready)
+            // fetch(`${BASE_URL}/api/move`, { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({left, right}) });
+            console.log("Move:", { left, right });
+        }
+
+        function resetJoystick() {
+            stick.style.transform = 'translate(-50%, -50%)';
+            console.log("Move: STOP");
+            // fetch(`${BASE_URL}/api/move`, { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({left:0, right:0}) });
+        }
+
+        joystick.addEventListener('pointerdown', (e) => {
+            joystick.setPointerCapture(e.pointerId);
+            handleMove(e.clientX, e.clientY);
+        });
+        joystick.addEventListener('pointermove', (e) => {
+            if (e.buttons > 0) handleMove(e.clientX, e.clientY);
+        });
+        joystick.addEventListener('pointerup', resetJoystick);
+        joystick.addEventListener('pointercancel', resetJoystick);
+
+        // --- Camera & E-STOP ---
+        function sendCam(dir) {
+            addLog("Camera: " + dir);
+            console.log("Cam:", dir);
+        }
+
+        function sendEstop() {
+            resetJoystick();
+            addLog("🚨 E-STOP TRIGGERED");
+            console.log("E-STOP!");
+        }
+
+        // --- Mock Status Update ---
         setInterval(() => {
-            // هذه البيانات ستأتي من الـ API لاحقاً
-            // مثال: fetch(BASE_URL + '/api/status')
-            document.getElementById('battery').textContent = Math.floor(Math.random() * 20) + 80 + "%";
+            document.getElementById('battery').textContent = Math.floor(Math.random() * 20) + 75 + "%";
+            document.getElementById('temp').textContent = Math.floor(Math.random() * 5) + 26 + "°C";
+            document.getElementById('smoke').textContent = Math.floor(Math.random() * 30);
         }, 3000);
     </script>
-
 </body>
 </html>
