@@ -8,9 +8,13 @@
         * { box-sizing: border-box; }
         body { font-family: Arial, sans-serif; margin: 0; padding: 10px; background: #121212; color: white; text-align: center; user-select: none; transition: background 0.3s; }
         body.alert-mode { background: #dc3545 !important; animation: blink 0.5s infinite; }
+        body.fall-mode { background: #fd7e14 !important; animation: blink 0.6s infinite; }
+        body.intrusion-mode { background: #6f42c1 !important; animation: blink 0.7s infinite; }
         @keyframes blink { 50% { opacity: 0.6; } }
         .header { display: flex; justify-content: space-between; align-items: center; background: #1e1e1e; padding: 10px; border-radius: 8px; margin-bottom: 10px; font-size: 12px; gap: 5px; }
         body.alert-mode .header { background: #8b0000; }
+        body.fall-mode .header { background: #8a4b08; }
+        body.intrusion-mode .header { background: #3d1e6d; }
         .status-badge { padding: 4px 8px; border-radius: 5px; font-weight: bold; background: #28a745; }
         .status-badge.alert { background: #ff0000; color: yellow; }
         .video-container { background: #000; height: 180px; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; border-radius: 8px; border: 1px solid #333; overflow: hidden; position: relative; }
@@ -28,7 +32,8 @@
         .cam-controls button:active { background: #555; }
         .estop { width: 100%; background: #b02a37; color: white; font-weight: bold; font-size: 18px; padding: 15px; border: none; border-radius: 8px; margin-bottom: 8px; cursor: pointer; }
         .estop:active { background: #dc3545; }
-        .test-btn { width: 100%; background: #444; color: #ffc107; font-size: 13px; padding: 8px; border: 1px solid #666; border-radius: 6px; margin-bottom: 10px; cursor: pointer; }
+        .test-row { display: flex; gap: 6px; margin-bottom: 10px; }
+        .test-btn { flex: 1; background: #444; color: #ffc107; font-size: 11px; padding: 8px; border: 1px solid #666; border-radius: 6px; cursor: pointer; }
         .log { background: #1e1e1e; padding: 10px; border-radius: 8px; height: 90px; overflow-y: auto; text-align: left; font-size: 12px; }
     </style>
 </head>
@@ -65,7 +70,12 @@
     </div>
 
     <button class="estop" onclick="sendEstop()">🛑 E-STOP</button>
-    <button class="test-btn" onclick="triggerAlert('FIRE')">🔔 Test Fire Alert</button>
+
+    <div class="test-row">
+        <button class="test-btn" onclick="triggerAlert('FIRE')">🔥 Fire</button>
+        <button class="test-btn" onclick="triggerAlert('FALL')">🤕 Fall</button>
+        <button class="test-btn" onclick="triggerAlert('INTRUSION')">🚶 Intrusion</button>
+    </div>
 
     <div class="log" id="eventLog">
         <div style="color:#888;">Last Event: None</div>
@@ -88,7 +98,6 @@
             logDiv.prepend(p);
         }
 
-        // --- Notifications ---
         function requestNotificationPermission() {
             if (!("Notification" in window)) {
                 addLog("❌ Notifications not supported");
@@ -134,7 +143,6 @@
             }
         }
 
-        // --- Joystick Logic ---
         const joystick = document.getElementById('joystick');
         const stick = document.getElementById('stick');
         let maxSpeed = 100;
@@ -178,7 +186,6 @@
         joystick.addEventListener('pointerup', resetJoystick);
         joystick.addEventListener('pointercancel', resetJoystick);
 
-        // --- Camera & E-STOP ---
         function sendCam(dir) { addLog("Camera: " + dir); }
 
         function playBeep() {
@@ -193,21 +200,37 @@
             } catch(e) {}
         }
 
+        function clearAlertClasses() {
+            document.body.classList.remove('alert-mode', 'fall-mode', 'intrusion-mode');
+        }
+
         function sendEstop() {
             resetJoystick();
             addLog("🚨 E-STOP TRIGGERED");
             if (mode === 'live') robotFetch('/api/drive?cmd=stop');
             if (alertInterval) clearInterval(alertInterval);
             if (alertTimeout) clearTimeout(alertTimeout);
-            document.body.classList.remove('alert-mode');
+            clearAlertClasses();
             const stateEl = document.getElementById('state');
             stateEl.textContent = 'SAFE';
             stateEl.classList.remove('alert');
         }
 
         function triggerAlert(type, fromRobot = false) {
-            addLog("⚠️ ALERT: " + type + (fromRobot ? " (Robot)" : ""));
-            document.body.classList.add('alert-mode');
+            const labels = {
+                FIRE: { emoji: "🔥", body: "Fire / Smoke detected!" },
+                FALL: { emoji: "🤕", body: "Person fall detected!" },
+                INTRUSION: { emoji: "🚶", body: "Intrusion / Motion detected!" }
+            };
+            const info = labels[type] || { emoji: "⚠️", body: type + " detected!" };
+
+            addLog(`${info.emoji} ALERT: ${type}` + (fromRobot ? " (Robot)" : ""));
+            
+            clearAlertClasses();
+            if (type === 'FIRE') document.body.classList.add('alert-mode');
+            else if (type === 'FALL') document.body.classList.add('fall-mode');
+            else document.body.classList.add('intrusion-mode');
+
             const stateEl = document.getElementById('state');
             stateEl.textContent = type;
             stateEl.classList.add('alert');
@@ -218,27 +241,23 @@
             playBeep();
             alertInterval = setInterval(playBeep, 600);
 
-            // Phone Notification
-            sendPhoneNotification("Sentinel-R ALERT", type + " detected by robot!");
+            sendPhoneNotification(`Sentinel-R ${info.emoji}`, info.body);
 
             if (mode === 'live') robotFetch('/api/speaker?mode=siren');
 
-            // 10 seconds alert duration
             alertTimeout = setTimeout(() => {
                 clearInterval(alertInterval);
-                document.body.classList.remove('alert-mode');
+                clearAlertClasses();
                 stateEl.textContent = 'SAFE';
                 stateEl.classList.remove('alert');
             }, 10000);
         }
 
-        // --- Video Stream ---
         function setVideoStream(url) {
             const container = document.getElementById('videoContainer');
             container.innerHTML = `< img id="stream" src="${url}" alt="Live Stream">`;
         }
 
-        // --- Poll Status & Auto Alert Detection ---
         async function pollStatus() {
             if (mode !== 'live') return;
             const data = await robotFetch('/api/sonar');
@@ -251,9 +270,11 @@
 
                 if (alerts > lastAlerts) {
                     lastAlerts = alerts;
-                    triggerAlert("FIRE/INTRUSION", true);
+                    triggerAlert("FIRE", true);
                 } else if (motion > 20 && lastMotion <= 20) {
-                    triggerAlert("MOTION", true);
+                    triggerAlert("INTRUSION", true);
+                } else if (data.fall === true) {
+                    triggerAlert("FALL", true);
                 }
                 lastMotion = motion;
             }
@@ -268,7 +289,6 @@
                 pollStatus();
             }
         }, 2000);
-
     </script>
 </body>
 </html>
