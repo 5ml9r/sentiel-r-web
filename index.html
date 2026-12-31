@@ -19,6 +19,7 @@
         .mode-bar { display: flex; gap: 8px; margin-bottom: 10px; }
         .mode-btn { flex: 1; padding: 8px; border-radius: 6px; border: 1px solid #555; background: #222; color: #aaa; cursor: pointer; font-size: 12px; }
         .mode-btn.active { background: #0d6efd; color: white; border-color: #0d6efd; }
+        .notify-btn { width: 100%; padding: 8px; margin-bottom: 10px; border-radius: 6px; border: none; background: #198754; color: white; font-size: 13px; cursor: pointer; }
         .joystick-area { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
         .joystick-base { width: 140px; height: 140px; background: #222; border: 2px solid #444; border-radius: 50%; position: relative; touch-action: none; flex-shrink: 0; }
         .joystick-stick { width: 50px; height: 50px; background: #4dabf7; border-radius: 50%; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 10px rgba(77,171,247,0.6); }
@@ -44,6 +45,8 @@
         <button class="mode-btn active" id="btnDemo" onclick="setMode('demo')">🎮 Demo Mode</button>
         <button class="mode-btn" id="btnLive" onclick="setMode('live')">📡 Live Robot</button>
     </div>
+
+    <button class="notify-btn" onclick="requestNotificationPermission()">🔔 Enable Phone Notifications</button>
 
     <div class="video-container" id="videoContainer">
         <span id="videoPlaceholder" class="placeholder">📷 Waiting for video stream...</span>
@@ -71,15 +74,41 @@
     <script>
         const ROBOT_URL = "http://192.168.4.1";
         const CAMERA_URL = "http://192.168.4.1:81/capture";
-        let mode = "demo"; // demo or live
+        let mode = "demo";
         let alertInterval = null;
         let alertTimeout = null;
+        let lastAlerts = 0;
+        let lastMotion = 0;
+        let notified = false;
 
         function addLog(msg) {
             const logDiv = document.getElementById('eventLog');
             const p = document.createElement('div');
             p.textContent = new Date().toLocaleTimeString() + " - " + msg;
             logDiv.prepend(p);
+        }
+
+        // --- Notifications ---
+        function requestNotificationPermission() {
+            if (!("Notification" in window)) {
+                addLog("❌ Notifications not supported");
+                return;
+            }
+            Notification.requestPermission().then(permission => {
+                if (permission === "granted") {
+                    notified = true;
+                    addLog("✅ Notifications enabled");
+                    new Notification("Sentinel-R", { body: "Phone notifications are now active!" });
+                } else {
+                    addLog("❌ Notification permission denied");
+                }
+            });
+        }
+
+        function sendPhoneNotification(title, body) {
+            if (notified && Notification.permission === "granted") {
+                new Notification(title, { body: body, requireInteraction: true });
+            }
         }
 
         function setMode(m) {
@@ -101,7 +130,6 @@
                 const res = await fetch(ROBOT_URL + path, { cache: 'no-store' });
                 return await res.json();
             } catch (e) {
-                addLog("❌ Connection failed");
                 return null;
             }
         }
@@ -127,25 +155,17 @@
 
             const x = stickX / maxRadius;
             const y = -stickY / maxRadius;
-
             const xVal = Math.round(x * maxSpeed);
             const yVal = Math.round(y * maxSpeed);
 
             if (mode === 'live') {
-                // الـ Robot يعكس x (كما في الكود)
                 robotFetch(`/api/drive?cmd=vector&x=${-xVal}&y=${yVal}`);
-            } else {
-                console.log("Demo Move:", { x: xVal, y: yVal });
             }
         }
 
         function resetJoystick() {
             stick.style.transform = 'translate(-50%, -50%)';
-            if (mode === 'live') {
-                robotFetch('/api/drive?cmd=stop');
-            } else {
-                console.log("Demo Move: STOP");
-            }
+            if (mode === 'live') robotFetch('/api/drive?cmd=stop');
         }
 
         joystick.addEventListener('pointerdown', (e) => {
@@ -159,9 +179,7 @@
         joystick.addEventListener('pointercancel', resetJoystick);
 
         // --- Camera & E-STOP ---
-        function sendCam(dir) {
-            addLog("Camera: " + dir);
-        }
+        function sendCam(dir) { addLog("Camera: " + dir); }
 
         function playBeep() {
             try {
@@ -187,8 +205,8 @@
             stateEl.classList.remove('alert');
         }
 
-        function triggerAlert(type) {
-            addLog("⚠️ ALERT: " + type);
+        function triggerAlert(type, fromRobot = false) {
+            addLog("⚠️ ALERT: " + type + (fromRobot ? " (Robot)" : ""));
             document.body.classList.add('alert-mode');
             const stateEl = document.getElementById('state');
             stateEl.textContent = type;
@@ -200,14 +218,18 @@
             playBeep();
             alertInterval = setInterval(playBeep, 600);
 
+            // Phone Notification
+            sendPhoneNotification("Sentinel-R ALERT", type + " detected by robot!");
+
             if (mode === 'live') robotFetch('/api/speaker?mode=siren');
 
+            // 10 seconds alert duration
             alertTimeout = setTimeout(() => {
                 clearInterval(alertInterval);
                 document.body.classList.remove('alert-mode');
                 stateEl.textContent = 'SAFE';
                 stateEl.classList.remove('alert');
-            }, 5000);
+            }, 10000);
         }
 
         // --- Video Stream ---
@@ -216,26 +238,36 @@
             container.innerHTML = `< img id="stream" src="${url}" alt="Live Stream">`;
         }
 
-        // --- Poll Status ---
+        // --- Poll Status & Auto Alert Detection ---
         async function pollStatus() {
             if (mode !== 'live') return;
             const data = await robotFetch('/api/sonar');
             if (data) {
-                document.getElementById('sonar').textContent = data.front_cm + "cm";
-                document.getElementById('speed').textContent = data.speed || "--";
+                document.getElementById('sonar').textContent = (data.front_cm ?? "--") + "cm";
+                document.getElementById('speed').textContent = data.speed ?? "--";
+
+                const alerts = data.alerts ?? data.alert_count ?? 0;
+                const motion = data.motion ?? 0;
+
+                if (alerts > lastAlerts) {
+                    lastAlerts = alerts;
+                    triggerAlert("FIRE/INTRUSION", true);
+                } else if (motion > 20 && lastMotion <= 20) {
+                    triggerAlert("MOTION", true);
+                }
+                lastMotion = motion;
             }
         }
 
-        // --- Mock Status Update (Demo Mode) ---
         setInterval(() => {
             if (mode === 'demo') {
                 document.getElementById('battery').textContent = (Math.floor(Math.random() * 20) + 75) + "%";
                 document.getElementById('sonar').textContent = (Math.floor(Math.random() * 40) + 20) + "cm";
                 document.getElementById('speed').textContent = Math.floor(Math.random() * 100);
             } else {
-                document.getElementById('battery').textContent = "N/A";
+                pollStatus();
             }
-        }, 3000);
+        }, 2000);
 
     </script>
 </body>
